@@ -57,6 +57,8 @@ Veja o QR code (e depois os logs) com:
 docker compose logs -f promo-bot
 ```
 
+Sem acesso ao QR (servidor remoto)? Ponha `PAIRING_NUMBER=55DDDNUMERO` (o número do bot) no `.env` ou `"pairingNumber"` no `config.json`: o log mostra um código de 8 dígitos para digitar no celular do bot, em Aparelhos conectados > Conectar com número de telefone. O código também fica em `data/pairing-code.txt`.
+
 A sessão do WhatsApp fica em `data/` e sobrevive a reinícios. Outros comandos:
 
 - testar sem WhatsApp: `docker compose run --rm teste`

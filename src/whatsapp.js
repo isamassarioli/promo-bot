@@ -2,6 +2,8 @@
 import makeWASocket, { useMultiFileAuthState, DisconnectReason, downloadMediaMessage, Browsers } from 'baileys';
 import qrcode from 'qrcode-terminal';
 import pino from 'pino';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const logger = pino({ level: 'silent' });
 
@@ -30,7 +32,7 @@ export function messageKind(msg) {
   return 'text';
 }
 
-export async function connectWhatsApp({ authDir, onMessage, onOwnMessage, onReady, onClose, log = console.log }) {
+export async function connectWhatsApp({ authDir, onMessage, onOwnMessage, onReady, onClose, pairingNumber, log = console.log }) {
   const { state, saveCreds } = await useMultiFileAuthState(authDir);
   const api = { sock: null, ready: false };
   // IDs das mensagens que o próprio bot enviou, para separar do que a dona escreve pelo celular.
@@ -52,8 +54,21 @@ export async function connectWhatsApp({ authDir, onMessage, onOwnMessage, onRead
     api.sock = sock;
     sock.ev.on('creds.update', saveCreds);
 
-    sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
-      if (qr) {
+    let askedCode = false;
+    sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+      if (qr && pairingNumber && !askedCode) {
+        // Código de pareamento: conecta sem precisar ver o QR (ex.: bot rodando num servidor).
+        askedCode = true;
+        try {
+          const code = await sock.requestPairingCode(String(pairingNumber).replace(/\D/g, ''));
+          const pretty = code.match(/.{1,4}/g).join('-');
+          log(`🔑 CÓDIGO DE PAREAMENTO: ${pretty} (no celular do bot: Aparelhos conectados > Conectar aparelho > Conectar com número de telefone)`);
+          fs.writeFileSync(path.join(path.dirname(authDir), 'pairing-code.txt'), `${pretty}\n${new Date().toISOString()}\n`);
+        } catch (e) {
+          log(`não consegui gerar o código de pareamento (${e.message})`);
+        }
+      }
+      if (qr && !pairingNumber) {
         log('\nEscaneie o QR code: WhatsApp > Aparelhos conectados > Conectar um aparelho\n');
         qrcode.generate(qr, { small: true });
       }
@@ -67,8 +82,16 @@ export async function connectWhatsApp({ authDir, onMessage, onOwnMessage, onRead
         onClose?.();
         const code = lastDisconnect?.error?.output?.statusCode;
         if (code === DisconnectReason.loggedOut) {
-          log('❌ Sessão encerrada. Apague a pasta data/auth e rode de novo para escanear o QR.');
-          process.exit(1);
+          // A sessão velha não volta mais: guarda ela de lado e reinicia já pedindo um pareamento novo,
+          // em vez de ficar reiniciando com a mesma sessão encerrada.
+          log('❌ Sessão encerrada pelo WhatsApp. Guardando a sessão antiga e pedindo um novo pareamento.');
+          try {
+            fs.renameSync(authDir, `${authDir}-encerrada-${Date.now()}`);
+          } catch {
+            /* já não existia */
+          }
+          setTimeout(() => process.exit(1), 2000);
+          return;
         }
         log(`conexão caiu (${code ?? '?'}), reconectando em 5s...`);
         setTimeout(start, 5000);

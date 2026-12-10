@@ -242,6 +242,7 @@ if (dryRun) {
     authDir: path.join(root, 'data', 'auth'),
     log,
     onMessage,
+    pairingNumber: config.pairingNumber || process.env.PAIRING_NUMBER,
     onOwnMessage: (msg) => {
       if (!attendant.enabled) return;
       const jid = msg.key.remoteJid;
