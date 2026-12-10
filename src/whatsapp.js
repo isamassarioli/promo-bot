@@ -1,11 +1,38 @@
 // Conexão com o WhatsApp (Baileys): login por QR code, reconexão, envio e leitura de mensagens.
-import makeWASocket, { useMultiFileAuthState, DisconnectReason, downloadMediaMessage, Browsers } from 'baileys';
+import makeWASocket, {
+  useMultiFileAuthState,
+  DisconnectReason,
+  downloadMediaMessage,
+  Browsers,
+  fetchLatestWaWebVersion,
+  fetchLatestBaileysVersion,
+} from 'baileys';
 import qrcode from 'qrcode-terminal';
 import pino from 'pino';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const logger = pino({ level: 'silent' });
+
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+/**
+ * Versão do WhatsApp Web que o bot anuncia. O WhatsApp recusa versões velhas com o erro 405,
+ * então busca a atual a cada conexão. WA_VERSION no .env (ex.: 2.3000.1234567890) força uma versão.
+ */
+export async function resolveWaVersion({ env = process.env, fetchWeb = fetchLatestWaWebVersion, fetchLib = fetchLatestBaileysVersion } = {}) {
+  const forced = String(env.WA_VERSION || '').trim();
+  if (/^\d+\.\d+\.\d+$/.test(forced)) return { version: forced.split('.').map(Number), source: 'WA_VERSION' };
+  for (const [source, fn] of [['WhatsApp Web', fetchWeb], ['Baileys', fetchLib]]) {
+    try {
+      const r = await withTimeout(fn({}), 10_000);
+      if (r?.isLatest && Array.isArray(r.version)) return { version: r.version, source };
+    } catch {
+      /* tenta a próxima */
+    }
+  }
+  return { version: undefined, source: 'padrão da biblioteca' };
+}
 
 export function messageText(msg) {
   const m = msg.message || {};
@@ -43,8 +70,14 @@ export async function connectWhatsApp({ authDir, onMessage, onOwnMessage, onRead
     return sent;
   };
 
-  function start() {
+  let lastVersion = '';
+  async function start() {
+    const { version, source } = await resolveWaVersion();
+    const label = version ? version.join('.') : source;
+    if (label !== lastVersion) log(`versão do WhatsApp Web: ${label} (${source})`);
+    lastVersion = label;
     const sock = makeWASocket({
+      ...(version ? { version } : {}),
       auth: state,
       logger,
       browser: Browsers.ubuntu('Chrome'),
@@ -94,7 +127,7 @@ export async function connectWhatsApp({ authDir, onMessage, onOwnMessage, onRead
           return;
         }
         log(`conexão caiu (${code ?? '?'}), reconectando em 5s...`);
-        setTimeout(start, 5000);
+        setTimeout(() => start().catch((e) => log('erro ao reconectar: ' + e.message)), 5000);
       }
     });
 
@@ -177,6 +210,6 @@ export async function connectWhatsApp({ authDir, onMessage, onOwnMessage, onRead
     }
   };
 
-  start();
+  await start();
   return api;
 }

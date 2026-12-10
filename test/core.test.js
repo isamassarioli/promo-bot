@@ -437,3 +437,18 @@ test('comercial: pausa quando a dona escreve e quando pedem por ela', async () =
   assert.equal(client.calls.length, 2);
   assert.equal(sent.length, 1);
 });
+
+test('versão do WhatsApp Web: WA_VERSION, WhatsApp Web, Baileys e padrão', async () => {
+  const { resolveWaVersion } = await import('../src/whatsapp.js');
+  const ok = (v) => async () => ({ version: v, isLatest: true });
+  const stale = async () => ({ version: [2, 3000, 1], isLatest: false });
+  const fail = async () => {
+    throw new Error('rede');
+  };
+  assert.deepEqual(await resolveWaVersion({ env: { WA_VERSION: '2.3000.99' }, fetchWeb: fail, fetchLib: fail }), {
+    version: [2, 3000, 99], source: 'WA_VERSION',
+  });
+  assert.deepEqual((await resolveWaVersion({ env: {}, fetchWeb: ok([2, 3000, 5]), fetchLib: fail })).version, [2, 3000, 5]);
+  assert.equal((await resolveWaVersion({ env: {}, fetchWeb: stale, fetchLib: ok([2, 3000, 7]) })).source, 'Baileys');
+  assert.equal((await resolveWaVersion({ env: {}, fetchWeb: fail, fetchLib: fail })).version, undefined);
+});
