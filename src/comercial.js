@@ -18,7 +18,7 @@ const digits = (s) => String(s || '').split('@')[0].split(':')[0].replace(/\D/g,
 
 export const DEFAULTS = {
   enabled: false,
-  model: 'claude-sonnet-5-5',
+  model: 'claude-haiku-5-5',
   attendantName: 'Mel',
   ownerName: 'Isadora',
   business: `Isadora Massarioli é estrategista de marca e social media. Atende pequenos negócios e profissionais que querem posicionar a marca no Instagram e vender mais pelo digital.

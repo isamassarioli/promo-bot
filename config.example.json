@@ -34,7 +34,7 @@
     "enabled": false,
     "attendantName": "Mel",
     "ownerName": "Isadora",
-    "model": "claude-sonnet-5-5",
+    "model": "claude-haiku-5-5",
     "waitSeconds": 8,
     "humanPauseHours": 12,
     "extraRules": ""
