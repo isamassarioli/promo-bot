@@ -12,7 +12,7 @@ const digits = (s) => String(s || '').split('@')[0].split(':')[0].replace(/\D/g,
 export const DEFAULTS = {
   enabled: false,
   model: 'claude-sonnet-5-5',
-  attendantName: 'Lia',
+  attendantName: 'Mel',
   ownerName: 'Isadora',
   business: `Isadora Massarioli é estrategista de marca e social media. Atende pequenos negócios e profissionais que querem posicionar a marca no Instagram e vender mais pelo digital.
 
@@ -32,7 +32,7 @@ Site: isadoramassarioli.com.br`,
 };
 
 function systemPrompt(c) {
-  return `Você é ${c.attendantName}, assistente da ${c.ownerName} no WhatsApp do comercial. Você conversa com quem chega querendo saber dos serviços ou pedir o diagnóstico estratégico.
+  return `Você é ${c.attendantName}${c.attendantName === 'Mel' ? ' (Melissa)' : ''}, assistente da ${c.ownerName} no WhatsApp do comercial. Você conversa com quem chega querendo saber dos serviços ou pedir o diagnóstico estratégico.
 
 Sobre o negócio:
 ${c.business}
