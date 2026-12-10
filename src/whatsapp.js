@@ -57,6 +57,18 @@ export function messageText(msg) {
   );
 }
 
+/**
+ * Decide se uma mensagem recebida deve ser tratada.
+ * "notify" = chegou agora. "append" = chegou enquanto o bot estava desconectado/reiniciando:
+ * trata só as recentes (até `maxAgeMs`), para não responder histórico antigo.
+ */
+export function shouldHandle(type, msg, now = Date.now(), maxAgeMs = 10 * 60_000) {
+  if (type === 'notify') return true;
+  if (type !== 'append') return false;
+  const ts = Number(msg?.messageTimestamp || 0) * 1000;
+  return ts > 0 && now - ts < maxAgeMs;
+}
+
 export function messageKind(msg) {
   const m = msg.message || {};
   const inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m;
@@ -75,6 +87,11 @@ export async function connectWhatsApp({ authDir, onMessage, onOwnMessage, onRead
   const api = { sock: null, ready: false };
   // IDs das mensagens que o próprio bot enviou, para separar do que a dona escreve pelo celular.
   const sentIds = new Set();
+  // IDs já tratados: o WhatsApp às vezes entrega a mesma mensagem como "append" e depois como "notify".
+  const handledIds = new Set();
+  const waitReady = async (ms = 20_000) => {
+    for (let t = 0; !api.ready && t < ms; t += 250) await new Promise((r) => setTimeout(r, 250));
+  };
   const remember = (sent) => {
     if (sent?.key?.id) sentIds.add(sent.key.id);
     if (sentIds.size > 2000) sentIds.delete(sentIds.values().next().value);
@@ -160,8 +177,12 @@ export async function connectWhatsApp({ authDir, onMessage, onOwnMessage, onRead
           }
           continue;
         }
-        if (type !== 'notify') continue;
+        if (!shouldHandle(type, msg)) continue;
+        if (handledIds.has(msg.key.id)) continue;
+        handledIds.add(msg.key.id);
+        if (handledIds.size > 5000) handledIds.delete(handledIds.values().next().value);
         try {
+          await waitReady();
           await onMessage?.(msg, api);
         } catch (e) {
           log('erro ao tratar mensagem: ' + e.message);

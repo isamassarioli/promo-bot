@@ -510,3 +510,14 @@ test('comercial: limite diário de respostas por contato', async () => {
   assert.match(notes.join('\n'), /mensagens demais/);
   assert.match(await a.command('!comercial'), /Passados pra você: 1/);
 });
+
+test('mensagens atrasadas (append) recentes são tratadas; antigas não', async () => {
+  const { shouldHandle } = await import('../src/whatsapp.js');
+  const now = 1_800_000_000_000;
+  const at = (minAgo) => ({ messageTimestamp: Math.floor((now - minAgo * 60_000) / 1000) });
+  assert.equal(shouldHandle('notify', at(999), now), true);
+  assert.equal(shouldHandle('append', at(2), now), true);
+  assert.equal(shouldHandle('append', at(30), now), false);
+  assert.equal(shouldHandle('append', {}, now), false);
+  assert.equal(shouldHandle('outro', at(1), now), false);
+});
