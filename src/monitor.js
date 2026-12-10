@@ -15,6 +15,7 @@ export function createMonitor({
   log = () => {},
   notify, // async (texto) => envia para os números de config.notify
   getQueueSize = () => 0,
+  extraReportLines = () => [],
   getGroups = async () => [], // [{ id, name, size }] dos grupos de destino
   now = () => new Date(),
   reportHour = 8,
@@ -70,6 +71,11 @@ export function createMonitor({
       lines.push(`👥 ${g.name}: *${g.size}* membros${diff}`);
     }
     if (config.ai?.enabled) lines.push(`🤖 IA: ${m.ai.calls} mensagens, ~${usd(aiCost())}${m.ai.errors ? ` | ${m.ai.errors} falhas` : ''}`);
+    try {
+      lines.push(...extraReportLines());
+    } catch {
+      /* sem linhas extras */
+    }
     lines.push(store.paused ? '⏸️ Envios pausados' : '▶️ Envios ativos');
     return { text: lines.join('\n'), groups };
   }

@@ -7,7 +7,8 @@ import { createPipeline } from './pipeline.js';
 import { createWriter } from './ai.js';
 import { createMonitor } from './monitor.js';
 import { watchFeed } from './sources/rss.js';
-import { connectWhatsApp, messageText } from './whatsapp.js';
+import { connectWhatsApp, messageText, messageKind } from './whatsapp.js';
+import { createAttendant } from './comercial.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dryRun = process.argv.includes('--dry-run');
@@ -39,6 +40,7 @@ const monitor = createMonitor({
   config,
   log,
   getQueueSize: () => queue.size,
+  extraReportLines: () => attendant.reportLines(),
   notify: async (text) => {
     if (dryRun || !wa?.ready) return log(`(aviso não enviado) ${text.split('\n')[0]}`);
     for (const jid of notifyJids()) await wa.sendText(jid, text);
@@ -84,6 +86,31 @@ if (config.ai?.enabled) {
   }
 }
 
+// ───── Atendimento comercial (privado) ─────
+const attendant = createAttendant({
+  config,
+  file: path.join(root, 'data', 'comercial.json'),
+  log,
+  send: (jid, text) => wa.sendText(jid, text),
+  typing: (jid) => wa.typing(jid),
+  notify: async (text) => {
+    if (dryRun || !wa?.ready) return log(`(aviso não enviado) ${text.split('\n')[0]}`);
+    for (const jid of notifyJids()) await wa.sendText(jid, text);
+  },
+  phoneFor: async (jid) => (jid.endsWith('@lid') ? (await wa?.phoneForLid(jid)) || jid : jid),
+});
+if (attendant.enabled) log(`Comercial ligado: ${attendant.settings.attendantName} atende o privado`);
+
+const KIND_NOTE = {
+  audio: '[mandou um áudio, que você não consegue ouvir]',
+  image: '[mandou uma imagem]',
+  video: '[mandou um vídeo]',
+  document: '[mandou um arquivo]',
+  sticker: '[mandou uma figurinha]',
+  contact: '[mandou um contato]',
+  location: '[mandou uma localização]',
+};
+
 const handlePromo = createPipeline({ config, store, log, writer, enqueue: (item) => queue.push(item) });
 
 // ───── Comandos do administrador (mensagem privada para o número do bot) ─────
@@ -105,7 +132,13 @@ const HELP = `*Comandos*
 !promo <texto> — envia uma promoção manual (pode ser legenda de foto)
 !status — fila e estatísticas
 !relatorio — relatório do dia até agora
-!pausar / !retomar`;
+!pausar / !retomar
+
+*Comercial*
+!comercial — situação da assistente
+!leads — últimos leads
+!assumir <número> — você responde, a assistente para
+!liberar <número> — a assistente volta a atender`;
 
 function toggle(list, action, id) {
   const i = list.indexOf(id);
@@ -117,6 +150,8 @@ function toggle(list, action, id) {
 async function handleCommand(text, msg) {
   const [cmd, ...rest] = text.trim().split(/\s+/);
   const reply = (t) => wa.sendText(msg.key.remoteJid, t);
+  const fromAttendant = await attendant.command(cmd.toLowerCase(), rest.join(' '));
+  if (fromAttendant) return reply(fromAttendant);
   switch (cmd.toLowerCase()) {
     case '!grupos': {
       const groups = await wa.listGroups();
@@ -169,9 +204,19 @@ async function onMessage(msg, api) {
   const isGroup = jid.endsWith('@g.us');
 
   if (!isGroup) {
-    if (!text.startsWith('!')) return;
-    if (await isAdmin(msg)) await handleCommand(text, msg);
-    else log(`comando ignorado: ${jid} não está em "admins"`);
+    if (!jid.endsWith('@s.whatsapp.net') && !jid.endsWith('@lid')) return; // canais, listas de transmissão
+    const admin = await isAdmin(msg);
+    if (text.startsWith('!')) {
+      if (admin) await handleCommand(text, msg);
+      else if (!attendant.enabled) log(`comando ignorado: ${jid} não está em "admins"`);
+      else attendant.incoming(jid, text, msg.pushName);
+      return;
+    }
+    if (admin || !attendant.enabled) return;
+    const kind = messageKind(msg);
+    const content = [kind !== 'text' ? KIND_NOTE[kind] : '', text].filter(Boolean).join(' ');
+    wa.markRead(msg);
+    attendant.incoming(jid, content, msg.pushName);
     return;
   }
   // Captação: mensagens de outros participantes nos grupos-fonte.
@@ -197,11 +242,19 @@ if (dryRun) {
     authDir: path.join(root, 'data', 'auth'),
     log,
     onMessage,
+    onOwnMessage: (msg) => {
+      if (!attendant.enabled) return;
+      const jid = msg.key.remoteJid;
+      if (!jid.endsWith('@s.whatsapp.net') && !jid.endsWith('@lid')) return;
+      const own = [wa?.sock?.user?.id, wa?.sock?.user?.lid].map(digits);
+      if (own.includes(digits(jid)) || config.admins.some((a) => digits(a) === digits(jid))) return; // "você mesmo" / admins
+      attendant.ownerWrote(jid, messageText(msg));
+    },
     onClose: () => monitor.disconnected(),
     onReady: () => {
       queue.start();
       monitor.connected();
-      if (!config.targetGroups.length) log('Nenhum grupo de destino. Envie "!grupos" no privado do bot para configurar.');
+      if (!config.targetGroups.length && !attendant.enabled) log('Nenhum grupo de destino. Envie "!grupos" no privado do bot para configurar.');
     },
   });
 }

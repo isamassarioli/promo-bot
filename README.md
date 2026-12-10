@@ -149,6 +149,33 @@ ANTHROPIC_API_KEY=sk-ant-...
 
 Depois: `docker compose up -d --build`. O bot também busca a foto do produto na página quando a oferta não traz uma.
 
+## Atendimento comercial (número do comercial)
+
+Com `"comercial": { "enabled": true }` no `config.json` (e a `ANTHROPIC_API_KEY` no `.env`), quem chama o número
+no privado é atendido por uma assistente com IA (nome em `attendantName`). Ela:
+
+- espera uns segundos (`waitSeconds`) para juntar mensagens seguidas e responde em balões curtos, com "digitando...";
+- pergunta nome, @ do Instagram, o que a pessoa vende e o que incomoda nas redes;
+- oferece o diagnóstico estratégico gratuito e pergunta o melhor dia e período;
+- nunca passa preço: diz que os valores são apresentados no diagnóstico;
+- quando tem os dados, avisa você (números em `notify`, ou `admins`) com o resumo do lead e o link `wa.me` da pessoa;
+- passa a conversa para você quando pedem por você, querem negociar valor, já são clientes ou o assunto foge do comercial.
+
+Quando **você** responde um contato pelo celular, a assistente para de responder aquela pessoa por
+`humanPauseHours` horas. Comandos novos (no privado do bot, a partir de um admin):
+
+| Comando | O que faz |
+|---|---|
+| `!comercial` | situação da assistente e números |
+| `!leads` | últimos leads registrados |
+| `!assumir <número>` | você assume; a assistente para naquele contato |
+| `!liberar <número>` | a assistente volta a atender aquele contato |
+
+O texto sobre os serviços fica em `comercial.business` (padrão em `src/comercial.js`); `extraRules` acrescenta
+regras suas. Os números dos admins nunca são atendidos pela assistente. As conversas ficam em `data/comercial.json`.
+
+Para usar só como comercial, deixe `rssFeeds`, `targetGroups` e `sourceGroups` vazios.
+
 ## Avisos
 
 - Usa a biblioteca não oficial Baileys (WhatsApp Web). O WhatsApp pode **banir** números com automação:

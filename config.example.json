@@ -30,6 +30,16 @@
 
   "ai": { "enabled": false, "model": "claude-haiku-5-5" },
 
+  "comercial": {
+    "enabled": false,
+    "attendantName": "Lia",
+    "ownerName": "Isadora",
+    "model": "claude-sonnet-5-5",
+    "waitSeconds": 8,
+    "humanPauseHours": 12,
+    "extraRules": ""
+  },
+
   "ranking": {
     "defaultRate": 0.05,
     "commissionRates": { "Moda e Acessórios": 0.10, "Cuidados Pessoais e Beleza": 0.10, "Móveis e Decoração": 0.08, "Notebooks e Informática": 0.04 }

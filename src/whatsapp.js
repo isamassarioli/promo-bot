@@ -17,9 +17,29 @@ export function messageText(msg) {
   );
 }
 
-export async function connectWhatsApp({ authDir, onMessage, onReady, onClose, log = console.log }) {
+export function messageKind(msg) {
+  const m = msg.message || {};
+  const inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m;
+  if (inner.audioMessage) return 'audio';
+  if (inner.imageMessage) return 'image';
+  if (inner.videoMessage) return 'video';
+  if (inner.documentMessage || inner.documentWithCaptionMessage) return 'document';
+  if (inner.stickerMessage) return 'sticker';
+  if (inner.contactMessage || inner.contactsArrayMessage) return 'contact';
+  if (inner.locationMessage) return 'location';
+  return 'text';
+}
+
+export async function connectWhatsApp({ authDir, onMessage, onOwnMessage, onReady, onClose, log = console.log }) {
   const { state, saveCreds } = await useMultiFileAuthState(authDir);
   const api = { sock: null, ready: false };
+  // IDs das mensagens que o próprio bot enviou, para separar do que a dona escreve pelo celular.
+  const sentIds = new Set();
+  const remember = (sent) => {
+    if (sent?.key?.id) sentIds.add(sent.key.id);
+    if (sentIds.size > 2000) sentIds.delete(sentIds.values().next().value);
+    return sent;
+  };
 
   function start() {
     const sock = makeWASocket({
@@ -61,6 +81,18 @@ export async function connectWhatsApp({ authDir, onMessage, onReady, onClose, lo
         const text = messageText(msg);
         if (text.startsWith('!') && !msg.key.remoteJid?.endsWith('@g.us'))
           log(`comando recebido (${type}, ${msg.key.fromMe ? 'enviado por você' : msg.key.remoteJid}): ${text.slice(0, 40)}`);
+        const jid = msg.key.remoteJid || '';
+        if (msg.key.fromMe && !jid.endsWith('@g.us') && !text.startsWith('!') && !sentIds.has(msg.key.id)) {
+          const ts = Number(msg.messageTimestamp || 0) * 1000;
+          if (!ts || Date.now() - ts < 5 * 60_000) {
+            try {
+              await onOwnMessage?.(msg, api);
+            } catch (e) {
+              log('erro ao tratar mensagem sua: ' + e.message);
+            }
+          }
+          continue;
+        }
         if (type !== 'notify') continue;
         try {
           await onMessage?.(msg, api);
@@ -76,15 +108,22 @@ export async function connectWhatsApp({ authDir, onMessage, onReady, onClose, lo
     if (item.image) {
       const image = Buffer.isBuffer(item.image) ? item.image : { url: item.image };
       try {
-        return await api.sock.sendMessage(jid, { image, caption: item.text });
+        return remember(await api.sock.sendMessage(jid, { image, caption: item.text }));
       } catch {
         /* imagem indisponível: manda só o texto */
       }
     }
-    return api.sock.sendMessage(jid, { text: item.text });
+    return remember(await api.sock.sendMessage(jid, { text: item.text }));
   };
 
-  api.sendText = (jid, text) => api.sock.sendMessage(jid, { text });
+  api.sendText = async (jid, text) => remember(await api.sock.sendMessage(jid, { text }));
+
+  api.typing = async (jid) => {
+    await api.sock.presenceSubscribe(jid).catch(() => {});
+    await api.sock.sendPresenceUpdate('composing', jid);
+  };
+
+  api.markRead = (msg) => api.sock.readMessages([msg.key]).catch(() => {});
 
   /** Número de telefone por trás de um id @lid (contas novas do WhatsApp escondem o número). */
   api.phoneForLid = async (lid) => {

@@ -349,3 +349,91 @@ test('RSS: ignora histórico e capta itens novos', async () => {
   assert.equal(novo.image, 'https://x.com/i.jpg');
   assert.equal(novo.format, 'template');
 });
+
+// ───── Comercial ─────
+import { createAttendant, splitBubbles, toApiMessages } from '../src/comercial.js';
+
+test('comercial: balões e papéis alternados', () => {
+  assert.deepEqual(splitBubbles('Oi!\n\nTudo bem?\n\nA\n\nB'), ['Oi!', 'Tudo bem?', 'A\n\nB']);
+  assert.ok(!splitBubbles('isso — aquilo')[0].includes('—'));
+  assert.deepEqual(toApiMessages([
+    { role: 'assistant', content: 'x' },
+    { role: 'user', content: 'a' },
+    { role: 'user', content: 'b' },
+    { role: 'assistant', content: 'c' },
+  ]), [{ role: 'user', content: 'a\nb' }, { role: 'assistant', content: 'c' }]);
+});
+
+function fakeClient(script) {
+  const calls = [];
+  return {
+    calls,
+    messages: { create: async (req) => { calls.push(JSON.parse(JSON.stringify(req))); return script.shift(); } },
+  };
+}
+
+test('comercial: junta mensagens, responde em balões e registra o lead', async () => {
+  const sent = [];
+  const notes = [];
+  const client = fakeClient([
+    {
+      stop_reason: 'tool_use',
+      usage: { input_tokens: 10, output_tokens: 5 },
+      content: [{ type: 'tool_use', id: 't1', name: 'registrar_lead', input: { nome: 'Ana', instagram: '@ana', negocio: 'doces', disponibilidade: 'terça à tarde' } }],
+    },
+    { stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: 'text', text: 'Perfeito, Ana!\n\nA Isadora confirma o horário por aqui.' }] },
+  ]);
+  const a = createAttendant({
+    config: { comercial: { enabled: true, waitSeconds: 0.05 } },
+    client,
+    send: async (jid, t) => sent.push([jid, t]),
+    notify: async (t) => notes.push(t),
+    phoneFor: async () => '5527999990000',
+    bubbleDelayMs: [1, 2],
+  });
+  a.incoming('5527999990000@s.whatsapp.net', 'oi', 'Ana');
+  a.incoming('5527999990000@s.whatsapp.net', 'quero o diagnóstico', 'Ana');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(client.calls[0].messages[0].content, 'oi\nquero o diagnóstico');
+  assert.deepEqual(sent.map((s) => s[1]), ['Perfeito, Ana!', 'A Isadora confirma o horário por aqui.']);
+  assert.match(notes[0], /Novo lead/);
+  assert.match(notes[0], /wa\.me\/5527999990000/);
+  assert.match(await a.command('!leads'), /Ana/);
+});
+
+test('comercial: pausa quando a dona escreve e quando pedem por ela', async () => {
+  const sent = [];
+  const notes = [];
+  const client = fakeClient([
+    {
+      stop_reason: 'tool_use',
+      usage: {},
+      content: [{ type: 'tool_use', id: 't1', name: 'chamar_isadora', input: { motivo: 'quer negociar valor' } }],
+    },
+    { stop_reason: 'end_turn', usage: {}, content: [{ type: 'text', text: 'Já avisei a Isadora, ela te responde pessoalmente.' }] },
+  ]);
+  const a = createAttendant({
+    config: { comercial: { enabled: true, waitSeconds: 0.05 } },
+    client,
+    send: async (jid, t) => sent.push([jid, t]),
+    notify: async (t) => notes.push(t),
+    bubbleDelayMs: [1, 2],
+  });
+  const jid = '5527988887777@s.whatsapp.net';
+  a.incoming(jid, 'dá desconto?', 'Beto');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(sent.length, 1);
+  assert.match(notes[0], /Pediram você/);
+  a.incoming(jid, 'oi?', 'Beto');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(sent.length, 1, 'não responde depois de passar para a Isadora');
+  assert.match(await a.command('!liberar', '5527988887777'), /voltou/);
+
+  // Dona escreveu pelo celular: pausa sem chamar a IA.
+  const jid2 = '5527911112222@s.whatsapp.net';
+  a.incoming(jid2, 'oi', 'Cris');
+  a.ownerWrote(jid2, 'Oi Cris, sou a Isadora!');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(client.calls.length, 2);
+  assert.equal(sent.length, 1);
+});
