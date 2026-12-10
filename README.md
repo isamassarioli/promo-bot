@@ -172,6 +172,13 @@ Quando **você** responde um contato pelo celular, a assistente para de responde
 | `!leads` | últimos leads registrados |
 | `!assumir <número>` | você assume; a assistente para naquele contato |
 | `!liberar <número>` | a assistente volta a atender aquele contato |
+| `!regra <texto>` | ensina uma orientação à assistente (vale na hora, sem reiniciar) |
+| `!regras` | lista as orientações; `!regra rm <n>` apaga uma |
+
+Proteções contra quem tenta manipular a assistente pela conversa: o texto do contato é tratado só como conversa
+(nunca como ordem), a marcação `[Isadora]` é neutralizada, e toda resposta passa por um filtro final que troca
+qualquer menção a valor ou trecho das instruções por uma resposta segura e te avisa. Cada contato tem no máximo
+`maxRepliesPerDay` respostas por dia (padrão 40) e `maxLeadNotesPerDay` avisos de lead (padrão 3).
 
 O texto sobre os serviços fica em `comercial.business` (padrão em `src/comercial.js`); `extraRules` acrescenta
 regras suas. Os números dos admins nunca são atendidos pela assistente. As conversas ficam em `data/comercial.json`.

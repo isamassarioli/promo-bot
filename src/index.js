@@ -138,7 +138,9 @@ const HELP = `*Comandos*
 !comercial — situação da assistente
 !leads — últimos leads
 !assumir <número> — você responde, a assistente para
-!liberar <número> — a assistente volta a atender`;
+!liberar <número> — a assistente volta a atender
+!regra <texto> — ensina uma orientação à assistente
+!regras — lista o que ela segue (apague com !regra rm <n>)`;
 
 function toggle(list, action, id) {
   const i = list.indexOf(id);
