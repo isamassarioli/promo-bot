@@ -5,6 +5,13 @@ import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 
 const MIN = 60_000;
+// US$ por milhão de tokens [entrada, saída] (tabela da Anthropic em dez/2026)
+export const PRICES = { 'claude-sonnet-5-5': [2, 10], 'claude-opus-5-5': [4, 20], 'claude-haiku-5-5': [0.1, 0.5] };
+export const costUSD = (model, input, output) => {
+  const [pin, pout] = PRICES[model] || PRICES['claude-sonnet-5-5'];
+  return ((input || 0) * pin + (output || 0) * pout) / 1e6;
+};
+const usd = (n) => 'US$ ' + n.toFixed(2).replace('.', ',');
 const HOUR = 60 * MIN;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const digits = (s) => String(s || '').split('@')[0].split(':')[0].replace(/\D/g, '');
@@ -437,14 +444,14 @@ export function createAttendant({
       if (cmd === '!comercial') {
         const s = data.stats;
         const paused = Object.values(data.chats).filter(isHuman).length;
-        return `💬 *Comercial*\nAssistente: ${c.enabled ? (anthropic ? `ligada (${c.attendantName})` : 'sem IA (falta ANTHROPIC_API_KEY)') : 'desligada'}\nContatos: ${s.contacts} | Leads: ${s.leads} | Passados pra você: ${s.handoffs}\nConversas com você no controle agora: ${paused}\nOrientações ensinadas: ${data.rules.length} | Respostas barradas: ${s.blocked || 0}`;
+        return `💬 *Comercial*\nAssistente: ${c.enabled ? (anthropic ? `ligada (${c.attendantName})` : 'sem IA (falta ANTHROPIC_API_KEY)') : 'desligada'}\nContatos: ${s.contacts} | Leads: ${s.leads} | Passados pra você: ${s.handoffs}\nConversas com você no controle agora: ${paused}\nOrientações ensinadas: ${data.rules.length} | Respostas barradas: ${s.blocked || 0}\nIA: ${s.calls} chamadas, ~${usd(costUSD(c.model, s.input, s.output))} no total (${c.model})`;
       }
       return null;
     },
 
     reportLines() {
       const s = data.stats;
-      return [`💬 Comercial: ${s.contacts} contatos, ${s.leads} leads, ${s.handoffs} passados pra você (total)`];
+      return [`💬 Comercial: ${s.contacts} contatos, ${s.leads} leads, ${s.handoffs} passados pra você | IA ~${usd(costUSD(c.model, s.input, s.output))} (total)`];
     },
 
     _data: data,

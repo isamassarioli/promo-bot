@@ -521,3 +521,9 @@ test('mensagens atrasadas (append) recentes são tratadas; antigas não', async 
   assert.equal(shouldHandle('append', {}, now), false);
   assert.equal(shouldHandle('outro', at(1), now), false);
 });
+
+test('comercial: custo estimado da IA', async () => {
+  const { costUSD } = await import('../src/comercial.js');
+  assert.equal(costUSD('claude-sonnet-5-5', 1_000_000, 100_000), 3);
+  assert.equal(costUSD('claude-haiku-5-5', 2_000_000, 0), 0.2);
+});
