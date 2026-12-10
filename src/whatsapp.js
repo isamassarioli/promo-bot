@@ -14,6 +14,17 @@ import path from 'node:path';
 
 const logger = pino({ level: 'silent' });
 
+// A biblioteca de criptografia (libsignal) imprime no console cada renovação de sessão, com as chaves junto.
+// É rotina do WhatsApp, não erro: esconde só essas mensagens para o log ficar legível e sem chaves.
+const NOISE = /^(Closing session|Closing open session|Opening session|Removing old closed session|Session already closed|Migrating session)/;
+for (const level of ['info', 'warn', 'log']) {
+  const original = console[level].bind(console);
+  console[level] = (...args) => {
+    if (typeof args[0] === 'string' && NOISE.test(args[0])) return;
+    original(...args);
+  };
+}
+
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
 /**
