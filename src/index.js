@@ -7,6 +7,7 @@ import { createPipeline } from './pipeline.js';
 import { createWriter } from './ai.js';
 import { createMonitor } from './monitor.js';
 import { watchPanelNotices } from './panel-notices.js';
+import { watchMelJobs } from './panel-mel.js';
 import { watchFeed } from './sources/rss.js';
 import { connectWhatsApp, messageText, messageKind } from './whatsapp.js';
 import { createAttendant } from './comercial.js';
@@ -116,6 +117,27 @@ const attendant = createAttendant({
   phoneFor: async (jid) => (jid.endsWith('@lid') ? (await wa?.phoneForLid(jid)) || jid : jid),
 });
 if (attendant.enabled) log(`Comercial ligado: ${attendant.settings.attendantName} atende o privado`);
+
+// Briefings aprovados como Mel ("2" no WhatsApp da agência): ela manda a primeira mensagem e segue a conversa.
+if (!dryRun && attendant.enabled && process.env.PANEL_URL && process.env.PANEL_TOKEN) {
+  watchMelJobs({
+    url: process.env.PANEL_URL,
+    token: process.env.PANEL_TOKEN,
+    isReady: () => !!wa?.ready,
+    log,
+    send: async (job) => {
+      const [found] = (await wa.sock.onWhatsApp(job.phone).catch(() => [])) || [];
+      if (!found?.exists) throw new Error('esse número não tem WhatsApp');
+      const sent = await wa.sendText(found.jid, job.text);
+      attendant.startOutreach(found.jid, job.text, { name: job.name, context: job.context, phone: job.phone });
+      log(`Mel mandou a primeira mensagem do briefing #${job.code} para ${job.name}`);
+      for (const jid of notifyJids())
+        await wa.sendText(jid, `✅ A ${attendant.settings.attendantName} mandou a primeira mensagem para *${job.name}* (+${job.phone}). Quando a pessoa responder, ela segue a conversa por aqui.`).catch(() => {});
+      return sent?.key?.id || '';
+    },
+  });
+  log('envios da Mel pelo painel: ligados');
+}
 
 const KIND_NOTE = {
   audio: '[mandou um áudio, que você não consegue ouvir]',
@@ -234,6 +256,10 @@ async function onMessage(msg, api) {
     const kind = messageKind(msg);
     const content = [kind !== 'text' ? KIND_NOTE[kind] : '', text].filter(Boolean).join(' ');
     wa.markRead(msg);
+    if (attendant.hasOutreach()) {
+      const phone = jid.endsWith('@lid') ? msg.key.remoteJidAlt || (await wa.phoneForLid(jid)) : jid;
+      if (phone) attendant.adoptOutreach(jid, phone);
+    }
     attendant.incoming(jid, content, msg.pushName);
     return;
   }

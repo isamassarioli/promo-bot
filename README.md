@@ -183,6 +183,14 @@ qualquer menção a valor ou trecho das instruções por uma resposta segura e t
 O texto sobre os serviços fica em `comercial.business` (padrão em `src/comercial.js`); `extraRules` acrescenta
 regras suas. Os números dos admins nunca são atendidos pela assistente. As conversas ficam em `data/comercial.json`.
 
+### Briefings do painel da agência
+
+Com `PANEL_URL` e `PANEL_TOKEN` no `.env` (o mesmo valor de `NOTICES_TOKEN` no painel), o bot:
+
+- repassa os avisos de briefing novo para `notify` (ou para os admins);
+- quando a Isadora responde **2** no WhatsApp da agência, manda a primeira mensagem como Mel (versão escrita pelo painel)
+  e segue a conversa quando a pessoa responder, sabendo o resumo do briefing. Responder **1** envia como Isadora, pela agência.
+
 Para usar só como comercial, deixe `rssFeeds`, `targetGroups` e `sourceGroups` vazios.
 
 ## Avisos
