@@ -138,8 +138,9 @@ export function guardReply(text, ownerName = 'Isadora') {
 }
 
 /** Junta mensagens seguidas do mesmo papel (a API pede papéis alternados). */
-export function toApiMessages(history) {
-  const out = [];
+export function toApiMessages(history, intro = '') {
+  // intro: nota interna no começo (ex.: briefing), para a conversa poder começar com uma mensagem da assistente.
+  const out = intro ? [{ role: 'user', content: intro }] : [];
   for (const h of history) {
     const last = out[out.length - 1];
     if (last && last.role === h.role) last.content += '\n' + h.content;
@@ -212,6 +213,16 @@ export function createAttendant({
     ch.updatedAt = now();
   };
 
+  /** Mesma pessoa com ou sem o 9 do celular (Brasil): 55 + DDD + últimos 8 dígitos. */
+  const phoneKey = (p) => {
+    const d = digits(p);
+    return d.startsWith('55') && (d.length === 12 || d.length === 13) ? d.slice(0, 4) + d.slice(-8) : d;
+  };
+  const briefingNote = (ch) =>
+    ch.context
+      ? `[Nota interna do sistema, não é mensagem da pessoa] Esta pessoa preencheu o briefing no site da ${c.ownerName}. Resumo: ${ch.context}\nA primeira mensagem desta conversa foi você (${c.attendantName}) que mandou, a pedido da ${c.ownerName}. Continue a partir da resposta dela, sem se apresentar de novo.`
+      : '';
+
   const isHuman = (ch) => ch.humanUntil && (ch.humanUntil === -1 || ch.humanUntil > now());
 
   async function contactLine(jid, ch) {
@@ -262,7 +273,7 @@ export function createAttendant({
   }
 
   async function think(jid, ch) {
-    const messages = toApiMessages(ch.history);
+    const messages = toApiMessages(ch.history, briefingNote(ch));
     for (let i = 0; i < 4; i++) {
       const res = await anthropic.messages.create({
         model: c.model,
@@ -374,6 +385,36 @@ export function createAttendant({
   return {
     enabled: c.enabled,
     settings: c,
+
+    /** A Isadora aprovou no painel que a Mel mande a primeira mensagem de um briefing; a conversa segue com ela. */
+    startOutreach(jid, text, { name = '', context = '', phone = '' } = {}) {
+      const ch = chat(jid, name);
+      ch.context = String(context).slice(0, 1500);
+      ch.humanUntil = 0;
+      push(ch, 'assistant', text);
+      data.outreach ||= {};
+      data.outreach[phoneKey(phone || jid)] = { jid, at: now() };
+      save();
+    },
+
+    /** Respostas podem chegar por outro id (@lid ou sem o 9): junta com a conversa aberta pela Mel. */
+    adoptOutreach(jid, phone) {
+      const o = data.outreach?.[phoneKey(phone)];
+      if (!o || o.jid === jid || !data.chats[o.jid]) return;
+      const from = data.chats[o.jid];
+      const ch = data.chats[jid];
+      if (!ch) data.chats[jid] = from;
+      else {
+        ch.context ||= from.context;
+        ch.history = [...from.history, ...ch.history].slice(-c.maxHistory);
+        ch.name ||= from.name;
+      }
+      delete data.chats[o.jid];
+      o.jid = jid;
+      save();
+    },
+
+    hasOutreach: () => Object.keys(data.outreach || {}).length > 0,
 
     /** Mensagem de um contato (não admin) no privado. */
     incoming(jid, rawText, name) {
