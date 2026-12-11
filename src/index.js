@@ -6,6 +6,7 @@ import { SendQueue } from './queue.js';
 import { createPipeline } from './pipeline.js';
 import { createWriter } from './ai.js';
 import { createMonitor } from './monitor.js';
+import { watchPanelNotices } from './panel-notices.js';
 import { watchFeed } from './sources/rss.js';
 import { connectWhatsApp, messageText } from './whatsapp.js';
 
@@ -53,6 +54,21 @@ const monitor = createMonitor({
     return groupCache.groups;
   },
 });
+
+// Briefings da agência: o painel guarda os avisos e o bot repassa para config.notify (ou admins).
+if (!dryRun && process.env.PANEL_URL && process.env.PANEL_TOKEN) {
+  watchPanelNotices({
+    url: process.env.PANEL_URL,
+    token: process.env.PANEL_TOKEN,
+    cursorFile: path.join(root, 'data', 'panel-notices.txt'),
+    isReady: () => !!wa?.ready,
+    log,
+    notify: async (text) => {
+      for (const jid of notifyJids()) await wa.sendText(jid, text);
+    },
+  });
+  log('avisos do painel da agência: ligados');
+}
 
 const queue = new SendQueue({
   sending: dryRun ? { ...config.sending, minIntervalSeconds: 0, quietHours: null } : config.sending,
